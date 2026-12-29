@@ -39,10 +39,16 @@ table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{p
 <polyline id="agree" fill="none" stroke="#146951" stroke-width="3"/><polyline id="volume" fill="none" stroke="#994810" stroke-width="2.5" stroke-dasharray="5 3"/><path id="guide" stroke="#142a2a" stroke-width="2"/>
 </svg><div class="row"><span id="summary" aria-live="polite"></span><button id="only">Show errors only</button></div>
 </article>
+<h2>What does a routing mistake cost?</h2>
+<article><label for="penalty">Penalty for missing Deep <strong id="factor"></strong></label>
+<input id="penalty" type="range" min="1" max="20" value="5">
+<p>One unnecessary Deep route costs one point. Choose how many points a missed Deep request should cost.</p>
+<p id="loss" aria-live="polite"></p><button id="apply">Try lowest penalty</button>
+<p>Exploratory fit on these same 20 examples. Points are hypothetical. Validate on fresh examples before changing a gateway.</p></article>
 <h2>Policy benchmark</h2><p>20 hand-labeled examples. Scores at or above the threshold route to Deep. Amber rows disagree with the label. This measures routing agreement only.</p>
 <div class="cards"><article><small>Agreement</small><b id="accuracy"></b></article><article><small>Fast routes</small><b id="fast"></b></article><article><small>Deep routes</small><b id="deep"></b></article><article><small>Missed deep</small><b id="missed"></b></article></div>
 <article><table><thead><tr><th>Prompt</th><th>Score</th><th>Label</th><th>Route</th></tr></thead><tbody></tbody></table></article>
-<script src="policy.js"></script><script>
+<script src="tradeoff.js"></script><script src="policy.js"></script><script>
 const el=id=>document.getElementById(id),words=p=>p.toLowerCase().match(/[a-z]+/g)||[];
 function score(p){
  const z=words(p).reduce((a,w)=>a+(Object.hasOwn(policy.weights,w)?policy.weights[w]:0),0);
@@ -62,13 +68,19 @@ el('chart').onclick=e=>{
  el('threshold').value=Math.round(1+98*((e.clientX-rect.left)*600/rect.width-37)/543);update();
 };
 el('only').onclick=()=>{errorsOnly=!errorsOnly;el('only').textContent=errorsOnly?'Show all rows':'Show errors only';update()};
-el('reset').onclick=()=>{el('threshold').value=50;update()};
+el('reset').onclick=()=>{el('threshold').value=50;el('penalty').value=5;update()};
 function update(){
  const t=el('threshold').value/100,p=el('prompt').value,s=score(p),name=['Fast','Deep'];
  el('value').textContent=el('threshold').value+'%';el('tier').textContent=p.trim()?name[+(s>=t)]:'—';
  el('score').textContent=(s*100).toFixed(2)+'%';el('fill').style.width=s*100+'%';el('marker').style.left=t*100+'%';
  const terms=[...new Set(words(p))].filter(w=>Object.hasOwn(policy.weights,w)).sort((a,b)=>Math.abs(policy.weights[b])-Math.abs(policy.weights[a]));
  el('reason').textContent=terms.length?'Strongest log-odds contributions · '+terms.slice(0,4).map(w=>w+' '+(policy.weights[w]>0?'+':'')+policy.weights[w].toFixed(2)).join(' / '):'No known words. Both tiers start at 50%.';
+ const weight=Number(el('penalty').value)
+ const {selected,best}=compareRoutes(tests,Number(el('threshold').value),weight)
+ el('factor').textContent=weight+'×'
+ el('loss').textContent=selected.missed+' missed × '+weight+' + '+selected.extra+' unnecessary = '+selected.loss+' points. Lowest observed penalty is '+best.loss+' at '+best.at+'%.'
+ el('apply').disabled=best.at===selected.at
+ el('apply').onclick=()=>{el('threshold').value=best.at;update()}
  const body=document.querySelector('tbody');body.replaceChildren();let correct=0,deep=0,missed=0;
  for(const [prompt,label] of policy.cases){
  const val=score(prompt),route=+(val>=t),row=body.insertRow();
@@ -81,5 +93,5 @@ function update(){
  el('accuracy').textContent=correct/policy.cases.length*100+'%';el('fast').textContent=policy.cases.length-deep;el('deep').textContent=deep;el('missed').textContent=missed;
 }
 document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{el('prompt').value=[policy.cases[0][0],policy.cases[10][0],'Zebra kiwi mango'][i];update()});
-el('threshold').oninput=el('prompt').oninput=update;update();
+el('penalty').oninput=el('threshold').oninput=el('prompt').oninput=update;update();
 </script></html>

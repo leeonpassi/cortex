@@ -77,3 +77,7 @@ Multinomial naive Bayes with equal priors and add-one smoothing trains on 32 syn
 The automated suite covers ASGI requests, mock provider failures, token isolation, cancellation and saturation. Validate real provider responses, cost, p95 latency, container sizing and routing quality on representative traffic before promoting a deployment. No production SLO or savings claim.
 
 CI also builds the container and runs smoke.py against a fresh read-only instance with 8 clients and 200 local routing requests. The logged p95 covers HTTP routing only. Inference and network latency to a provider are excluded.
+
+## Routing trade-offs
+
+Vary the penalty of missing a Deep request relative to sending a simple request to Deep. The browser enumerates 99 thresholds, breaking ties by distance to the selected threshold. This is in-sample sensitivity analysis with artificial penalties. Use a validation set to tune and an independent test set to evaluate, following [cost-sensitive threshold guidance](https://scikit-learn.org/stable/auto_examples/model_selection/plot_cost_sensitive_learning.html). The gateway default stays fixed. Run `node test-tradeoff.cjs`.
