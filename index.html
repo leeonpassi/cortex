@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cortex · Routing lab</title>
+<style>
+*{box-sizing:border-box}body{max-width:1160px;margin:auto;padding:3vw;background:#f4f4f0;color:#172328;font:15px system-ui;--green:#d4ff67}
+header,nav,label,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{border-bottom:1px solid #ccd0cd;padding-bottom:18px;font-weight:700;font-size:23px;letter-spacing:-1px}
+small,th{font:600 11px monospace;text-transform:uppercase;letter-spacing:.1em}header small{border:1px solid #bbc6bd;padding:8px;border-radius:20px}
+h1{font-size:clamp(36px,5vw,61px);letter-spacing:-.055em;margin:28px 0 8px}p{line-height:1.6;color:#566360;margin:8px 0 20px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:18px}article,section{padding:24px;background:white;border-radius:18px;border:1px solid #dce0db}
+textarea{display:block;width:100%;padding:14px;background:#f5f6f3;font:18px system-ui;resize:vertical;min-height:104px;border:1px solid #dce0db;border-radius:10px;margin:16px 0}
+button{background:white;padding:8px 12px;border:1px solid #cfd4cf;border-radius:24px;cursor:pointer}button:hover{background:var(--green)}nav{justify-content:start}
+label{margin:24px 0 8px}input{width:100%;accent-color:#156951}
+section{background:#152a2a;color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+section b{font-size:56px;color:var(--green);letter-spacing:-.055em}section p{color:#b8c8c4;font-size:14px}
+.track{height:14px;border-radius:20px;background:#486060;position:relative;margin:14px 0}
+#fill{background:var(--green);height:100%;border-radius:20px}#marker{position:absolute;width:2px;background:white;height:26px;top:-6px}
+h2{font-size:24px;letter-spacing:-.6px;margin:28px 0 8px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+.cards b{display:block;font-size:32px;letter-spacing:-1px;margin-top:8px}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{padding:12px 6px;border-bottom:1px solid #dce0db}tr.miss{background:#fff0d9;color:#8a4507}
+@media(max-width:740px){main{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr}article,section{padding:15px}table{font-size:12px}td,th{padding:10px 3px}}
+</style>
+<header>◈ Cortex <small>● Local classifier</small></header>
+<h1>Where should this prompt go?</h1><p>Test a two-tier routing policy. Adjust the threshold to see which requests change lanes. Everything runs in this browser.</p>
+<main><article><small>01 / Request</small>
+<textarea id="prompt" aria-label="Test prompt">Design a distributed job scheduler</textarea>
+<nav><button>Summarization</button><button>Architecture</button><button>Unseen words</button></nav>
+<label for="threshold">Deep routing threshold <strong id="value"></strong></label>
+<input type="range" id="threshold" min="1" max="99" value="50">
+</article><section><small>02 / Selected tier</small><b id="tier"></b>
+<div><div class="row"><span>Deep score</span><strong id="score"></strong></div>
+<div class="track"><div id="fill"></div><div id="marker"></div></div>
+<p id="reason"></p></div><small>Naive Bayes · 32 training prompts</small></section></main>
+<h2>Policy benchmark</h2><p>20 hand-labeled examples. Scores at or above the threshold route to Deep. Amber rows disagree with the label. This measures routing agreement only.</p>
+<div class="cards"><article><small>Agreement</small><b id="accuracy"></b></article><article><small>Fast routes</small><b id="fast"></b></article><article><small>Deep routes</small><b id="deep"></b></article><article><small>Missed deep</small><b id="missed"></b></article></div>
+<article><table><thead><tr><th>Prompt</th><th>Score</th><th>Label</th><th>Route</th></tr></thead><tbody></tbody></table></article>
+<script src="policy.js"></script><script>
+const el=id=>document.getElementById(id),words=p=>p.toLowerCase().match(/[a-z]+/g)||[];
+function score(p){
+ const z=words(p).reduce((a,w)=>a+(Object.hasOwn(policy.weights,w)?policy.weights[w]:0),0);
+ return 1/(1+Math.exp(-Math.max(-40,Math.min(40,z))));
+}
+function update(){
+ const t=el('threshold').value/100,p=el('prompt').value,s=score(p),name=['Fast','Deep'];
+ el('value').textContent=el('threshold').value+'%';el('tier').textContent=p.trim()?name[+(s>=t)]:'—';
+ el('score').textContent=(s*100).toFixed(2)+'%';el('fill').style.width=s*100+'%';el('marker').style.left=t*100+'%';
+ const terms=[...new Set(words(p))].filter(w=>Object.hasOwn(policy.weights,w)).sort((a,b)=>Math.abs(policy.weights[b])-Math.abs(policy.weights[a]));
+ el('reason').textContent=terms.length?'Strongest log-odds contributions · '+terms.slice(0,4).map(w=>w+' '+(policy.weights[w]>0?'+':'')+policy.weights[w].toFixed(2)).join(' / '):'No known words. Both tiers start at 50%.';
+ const body=document.querySelector('tbody');body.replaceChildren();let correct=0,deep=0,missed=0;
+ for(const [prompt,label] of policy.cases){
+ const val=score(prompt),route=+(val>=t),row=body.insertRow();
+ if(label===route)correct++;else row.className='miss';
+ deep+=route;if(label&&!route)missed++;
+ for(const field of [prompt,(val*100).toFixed(1)+'%',name[label],name[route]])row.insertCell().textContent=field;
+ }
+ el('accuracy').textContent=correct/policy.cases.length*100+'%';el('fast').textContent=policy.cases.length-deep;el('deep').textContent=deep;el('missed').textContent=missed;
+}
+document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{el('prompt').value=[policy.cases[0][0],policy.cases[10][0],'Zebra kiwi mango'][i];update()});
+el('threshold').oninput=el('prompt').oninput=update;update();
+</script></html>
