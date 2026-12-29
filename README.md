@@ -1,27 +1,77 @@
-# Cortex
+# Cortex · model routing gateway
 
-Open index.html offline for the interactive routing benchmark. Publish index.html and policy.js together on GitHub Pages. The slider affects the browser experiment only. No prompts leave the page.
+[Try the routing lab](https://leeonpassi.github.io/cortex/) · [Run the server](#quick-start)
 
-## Reproduce locally
+Move the threshold to compare Deep traffic with routing agreement. Click a point to replay the evaluation set or isolate incorrect decisions. The public page runs entirely in your browser and never calls a provider.
 
-Python 3.10+, standard library. Run in this folder.
-
-```sh
-python3 policy.py
-python3 -B -m unittest -v
-python3 gateway.py
+```mermaid
+flowchart LR
+  A[Server client] --> B[TLS ingress]
+  B --> C[Bearer token and quota]
+  C --> D[Text validation]
+  D --> E[Naive Bayes router]
+  E --> F[Route score]
+  E --> G[4 concurrent slots]
+  G --> H[HTTPS provider]
+  C --> I[Status counters and request IDs]
 ```
 
-The first command retrains and exports policy.js. The second uses an ephemeral loopback port and mock upstream. With the server running, in another terminal use
+## Quick start
+
+Requires Python 3.11+ and uv. Run in the repository root. The default mode scores requests locally without enabling paid inference.
 
 ```sh
-curl -H 'Content-Type: application/json' -d '{"messages":[{"role":"user","content":"Translate to Hindi"}]}' http://127.0.0.1:8765/route
+uv sync --locked
+uv run --frozen python -m unittest discover -v
+uv run --frozen python policy.py
+git diff --exit-code policy.js
+export CORTEX_TOKENS="$(python3 -c 'import secrets;print(secrets.token_hex(32))')"
+.venv/bin/python gateway.py &
+server=$!
+sleep 2
+curl --fail -H "Authorization: Bearer $CORTEX_TOKENS" -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Translate to Hindi"}]}' http://127.0.0.1:8765/route
+kill "$server"
 ```
 
-For optional real inference, set CORTEX_ENDPOINT to the full HTTPS chat completions URL, CORTEX_FAST and CORTEX_DEEP to provider model IDs and CORTEX_KEY via a private environment or secret manager before starting the server. POST the same body to /v1/chat/completions. This sends the entire conversation to the configured service and may incur charges. Only text messages are forwarded. Model selection uses the last user message. Streaming is rejected. Other top-level options are ignored. Inspect X-Cortex-Tier in response headers. No configuration returns 503.
+For deployment run the executable directly, using `.venv/bin/python gateway.py`. One event loop owns the quota windows. Set CORTEX_TOKENS to at most 128 distinct random tokens separated by commas, no spaces, 32–256 characters each. Use one token per trusted server client. CORTEX_RPM defaults to 60 POST requests per rolling minute per token, including failed validations. Rolling counters reset at restart. GET endpoints are outside that quota. All authorized clients can see aggregate metrics.
+
+| Endpoint | Contract |
+|---|---|
+| GET /healthz | Public process liveness only |
+| GET /metrics | Authenticated JSON with aggregate status counts, active provider slots and configuration state |
+| POST /route | Authenticated routing decision for the last user message |
+| POST /v1/chat/completions | Authenticated server-selected model, returns provider chat JSON |
+
+Send JSON with 1–64 text messages using role and content only. Roles are user, system or assistant. The last turn must be user. Optional stream must be false. No browser origins, user-selected models, tools or additional options. Max 64 KiB input in five seconds. Each handled request returns X-Request-ID and logs only the ID, status, elapsed milliseconds and selected tier if applicable.
+
+## Optional provider
+
+Configure all four values together via a secret manager. CORTEX_ENDPOINT must be the full HTTPS chat completions URL without query parameters or credentials. CORTEX_FAST and CORTEX_DEEP specify model IDs. CORTEX_KEY is an independent provider credential. Enabling inference sends **all** messages to that endpoint and can incur costs. Use an approved endpoint and configure provider-side spending caps. No prompt cache, automatic retries, redirects or environment proxies. The provider must accept max_tokens=1024 and return uncompressed JSON with choices[0].message.content as text.
+
+| Result | Action |
+|---|---|
+| 400, 408, 413, 415 | Check JSON contract, body deadline and size |
+| 401, 429 | Check client token or respect Retry-After |
+| 502 | Check upstream compatibility and credentials, 2 MB response cap |
+| 503 | Check provider configuration, throttling and capacity |
+| 504 | Check provider timing against 3 s connect and 20 s overall deadline |
+
+Avoid replaying uncertain completions. A disconnected client can leave an upstream request running until its deadline.
+
+## Deployment checklist
+
+```sh
+docker build -t cortex:0.2 .
+docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 256m --cpus 1 --pids-limit 64 -e CORTEX_TOKENS \
+  -p 127.0.0.1:8765:8765 cortex:0.2
+```
+
+The image runs as UID 10001. Keep the container network private. Terminate TLS in front, limit ingress request rates and header/body timeouts, suppress sensitive headers and bodies from ingress logs, and restrict egress to the provider. The server allows 64 concurrent connections and four active upstream calls. Use a shared rate limiter for multiple replicas. Rotate tokens by deploying both old and new temporarily then removing the old. Monitor 429 and 5xx counts, tail latency and saturation. Roll back to the previous tested image and matching policy when error or routing targets regress.
 
 ## Evidence and limits
 
-A bag-of-words multinomial naive Bayes model uses equal priors and add-one smoothing on 32 English prompts. At threshold 0.5 it matches 18 of 20 separate hand-labeled prompts (10 deep routes, one missed deep). Routing everything to Deep matches 10 of 20. Unknown words add zero weight and ties favor Deep. The small vocabulary and overlap between training and evaluation themes limit generalization. Scores are uncalibrated. This does not establish model answer quality, cost savings or production performance.
+Multinomial naive Bayes with equal priors and add-one smoothing trains on 32 synthetic English prompts in policy.py. At threshold 0.5 the policy matches 18 of 20 separate hand-labelled cases with 10 Deep selections and one missed Deep. Always Fast and always Deep each match 10 of 20. Unknown terms add no weight. Scores are uncalibrated. The small set overlaps training themes and measures routing agreement only.
 
-Local prototype only. Requests are capped at 64 KiB, responses at 2 MB and upstream concurrency at four. Logs include tier, status and elapsed milliseconds. No client authentication, tenant budgets, durable metrics or production HTTP server. Do not expose this endpoint publicly.
+The automated suite covers ASGI requests, mock provider failures, token isolation, cancellation and saturation. Validate real provider responses, cost, p95 latency, container sizing and routing quality on representative traffic before promoting a deployment. No production SLO or savings claim.

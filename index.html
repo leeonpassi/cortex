@@ -21,7 +21,7 @@ table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{p
 <header>◈ Cortex <small>● Local classifier</small></header>
 <h1>Where should this prompt go?</h1><p>Test a two-tier routing policy. Adjust the threshold to see which requests change lanes. Everything runs in this browser.</p>
 <main><article><small>01 / Request</small>
-<textarea id="prompt" aria-label="Test prompt">Design a distributed job scheduler</textarea>
+<textarea maxlength="8000" id="prompt" aria-label="Test prompt">Design a distributed job scheduler</textarea>
 <nav><button>Summarization</button><button>Architecture</button><button>Unseen words</button></nav>
 <label for="threshold">Deep routing threshold <strong id="value"></strong></label>
 <input type="range" id="threshold" min="1" max="99" value="50">
@@ -29,6 +29,16 @@ table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}td,th{p
 <div><div class="row"><span>Deep score</span><strong id="score"></strong></div>
 <div class="track"><div id="fill"></div><div id="marker"></div></div>
 <p id="reason"></p></div><small>Naive Bayes · 32 training prompts</small></section></main>
+<h2>Routing trade-offs</h2>
+<p>Pick a threshold on the curve to replay all 20 examples. A lower threshold sends more work to Deep. The policy is trained on English examples and its scores are uncalibrated.</p>
+<article>
+<div class="row"><strong style="color:#146951">● Label agreement</strong><strong style="color:#994810">● Deep share</strong><button id="reset">Reset to 50%</button></div>
+<svg id="chart" viewBox="0 0 600 145" style="display:block;width:100%;cursor:crosshair" role="img" aria-label="Agreement and Deep share versus threshold from 1 to 99 percent. Use the threshold slider for keyboard control.">
+<path d="M37 10H580M37 65H580M37 120H580" stroke="#dce0db"/>
+<g font-size="11"><text x="0" y="14">100%</text><text x="5" y="69">50%</text><text x="10" y="124">0%</text><text x="34" y="139">1%</text><text x="295" y="139">50%</text><text x="560" y="139">99%</text></g>
+<polyline id="agree" fill="none" stroke="#146951" stroke-width="3"/><polyline id="volume" fill="none" stroke="#994810" stroke-width="2.5" stroke-dasharray="5 3"/><path id="guide" stroke="#142a2a" stroke-width="2"/>
+</svg><div class="row"><span id="summary" aria-live="polite"></span><button id="only">Show errors only</button></div>
+</article>
 <h2>Policy benchmark</h2><p>20 hand-labeled examples. Scores at or above the threshold route to Deep. Amber rows disagree with the label. This measures routing agreement only.</p>
 <div class="cards"><article><small>Agreement</small><b id="accuracy"></b></article><article><small>Fast routes</small><b id="fast"></b></article><article><small>Deep routes</small><b id="deep"></b></article><article><small>Missed deep</small><b id="missed"></b></article></div>
 <article><table><thead><tr><th>Prompt</th><th>Score</th><th>Label</th><th>Route</th></tr></thead><tbody></tbody></table></article>
@@ -38,6 +48,21 @@ function score(p){
  const z=words(p).reduce((a,w)=>a+(Object.hasOwn(policy.weights,w)?policy.weights[w]:0),0);
  return 1/(1+Math.exp(-Math.max(-40,Math.min(40,z))));
 }
+let errorsOnly=false;
+const x=t=>37+543*(t-1)/98;
+const tests=policy.cases.map(([p,label])=>[score(p),label]);
+for(const [id,fn] of [['agree',(r,l)=>r===l],['volume',r=>r]]){
+ el(id).setAttribute('points',Array.from({length:99},(_,i)=>{
+ const n=tests.filter(([v,l])=>fn(+(v>=(i+1)/100),l)).length;
+ return x(i+1)+','+(120-110*n/tests.length);
+ }).join(' '));
+}
+el('chart').onclick=e=>{
+ const rect=el('chart').getBoundingClientRect();
+ el('threshold').value=Math.round(1+98*((e.clientX-rect.left)*600/rect.width-37)/543);update();
+};
+el('only').onclick=()=>{errorsOnly=!errorsOnly;el('only').textContent=errorsOnly?'Show all rows':'Show errors only';update()};
+el('reset').onclick=()=>{el('threshold').value=50;update()};
 function update(){
  const t=el('threshold').value/100,p=el('prompt').value,s=score(p),name=['Fast','Deep'];
  el('value').textContent=el('threshold').value+'%';el('tier').textContent=p.trim()?name[+(s>=t)]:'—';
@@ -47,12 +72,14 @@ function update(){
  const body=document.querySelector('tbody');body.replaceChildren();let correct=0,deep=0,missed=0;
  for(const [prompt,label] of policy.cases){
  const val=score(prompt),route=+(val>=t),row=body.insertRow();
- if(label===route)correct++;else row.className='miss';
+ if(label===route){correct++;row.hidden=errorsOnly;}else row.className='miss';
  deep+=route;if(label&&!route)missed++;
  for(const field of [prompt,(val*100).toFixed(1)+'%',name[label],name[route]])row.insertCell().textContent=field;
  }
+ el('guide').setAttribute('d','M'+x(t*100)+' 5V124');
+ el('summary').textContent=Math.round(t*100)+'% threshold · '+correct+'/'+tests.length+' agree · '+deep+' Deep · '+missed+' missed Deep';
  el('accuracy').textContent=correct/policy.cases.length*100+'%';el('fast').textContent=policy.cases.length-deep;el('deep').textContent=deep;el('missed').textContent=missed;
 }
-document.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{el('prompt').value=[policy.cases[0][0],policy.cases[10][0],'Zebra kiwi mango'][i];update()});
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>{el('prompt').value=[policy.cases[0][0],policy.cases[10][0],'Zebra kiwi mango'][i];update()});
 el('threshold').oninput=el('prompt').oninput=update;update();
 </script></html>
