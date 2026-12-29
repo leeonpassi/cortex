@@ -18,3 +18,15 @@ jobs:
       - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run --frozen python -m unittest discover -v
       - run: uv run --frozen python policy.py && git diff --exit-code policy.js
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t cortex:ci .
+      - name: Verify restricted runtime and concurrent requests
+        run: |
+          export CORTEX_TOKENS="$(openssl rand -hex 32)"
+          docker run -d --name router --read-only --cap-drop ALL --security-opt no-new-privileges --memory 256m --cpus 1 --pids-limit 64 -e CORTEX_TOKENS -e CORTEX_RPM=300 -p 127.0.0.1:8765:8765 cortex:ci
+          trap 'docker rm -f router' EXIT
+          python3 smoke.py || { docker logs router; exit 1; }

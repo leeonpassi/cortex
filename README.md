@@ -75,3 +75,5 @@ The image runs as UID 10001. Keep the container network private. Terminate TLS i
 Multinomial naive Bayes with equal priors and add-one smoothing trains on 32 synthetic English prompts in policy.py. At threshold 0.5 the policy matches 18 of 20 separate hand-labelled cases with 10 Deep selections and one missed Deep. Always Fast and always Deep each match 10 of 20. Unknown terms add no weight. Scores are uncalibrated. The small set overlaps training themes and measures routing agreement only.
 
 The automated suite covers ASGI requests, mock provider failures, token isolation, cancellation and saturation. Validate real provider responses, cost, p95 latency, container sizing and routing quality on representative traffic before promoting a deployment. No production SLO or savings claim.
+
+CI also builds the container and runs smoke.py against a fresh read-only instance with 8 clients and 200 local routing requests. The logged p95 covers HTTP routing only. Inference and network latency to a provider are excluded.
