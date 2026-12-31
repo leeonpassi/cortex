@@ -1,5 +1,29 @@
 # Cortex · model routing gateway
 
+## In plain words
+
+Not every question needs an expensive AI model. Cortex reads a request and picks a fast (cheap) or deep (stronger) model. The web page lets you try the routing rule; the Python server does the same for real clients, with access tokens and rate limits.
+
+## Start here
+
+Open `index.html` to try the routing rule without installing anything. To run the server, follow Quick start below.
+
+## What is in this folder
+
+| File | What it does |
+|---|---|
+| `index.html` | The try-it page |
+| `tradeoff.js` | Compares thresholds on the page |
+| `policy.py` | Training examples and the routing model |
+| `policy.js` | Generated from policy.py; do not edit by hand |
+| `gateway.py` | The server: tokens, limits, validation, provider call |
+| `test_gateway.py, test-tradeoff.cjs` | Tests |
+| `smoke.py` | Load check against a running container |
+| `Dockerfile` | Container build |
+| `pyproject.toml, uv.lock` | Python dependencies |
+
+## Details
+
 [Try the routing lab](https://leeonpassi.github.io/cortex/) · [Run the server](#quick-start)
 
 Move the threshold to compare Deep traffic with routing agreement. Click a point to replay the evaluation set or isolate incorrect decisions. The public page runs entirely in your browser and never calls a provider.
